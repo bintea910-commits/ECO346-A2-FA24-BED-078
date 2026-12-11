@@ -3,13 +3,14 @@ import matplotlib.pyplot as plt
 indices = ['I1', 'I2', 'I3']
 
 data = {
-    'CAN': [21, 21, 17],
-    'TUR': [22, 22, 35],
-    'VNM': [86, 82, 69],
+    'CAN': [23, 24, 19],
+    'TUR': [22, 22, 38],
+    'VNM': [87, 87, 75],
     'KHM': [106, 106, 92],
-    'EGY': [92, 85, 94],
-    'PAK': [115, 111, 117],
+    'EGY': [92, 90, 103],
+    'PAK': [116, 117, 128],
 }
+
 
 plt.figure(figsize=(10, 6))
 
@@ -28,5 +29,5 @@ plt.title('Figure 1: Rankings of Six Countries Across Three Indices', fontsize=1
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.legend(title='Country', loc='upper left', bbox_to_anchor=(1, 1))
 plt.tight_layout()
-plt.savefig('../figures/Figure1_Slopegraph.svg', format='svg')
+plt.savefig('figures/Figure1_Slopegraph.svg', format='svg')
 plt.show()
