@@ -20,7 +20,7 @@ Cambodia (KHM) is highlighted in red. All other countries are shown in grey.
 3. The figure will be saved as figures/Figure1_Slopegraph.svg
 ### Question 1: Written Answer
 
-Changing the indicators from I1 to I3 moved the countries' rankings more than changing the formula from I1 to I2. The geometric mean (I2) produced only small changes compared with the arithmetic mean (I1). However, adding female labour force participation in I3 changed several countries' positions. Cambodia improved from rank 106 to rank 92. This suggests that female labour force participation provides additional information that is not fully captured by the first five indicators. The correlation analysis in Question 2 will help explain this effect. A single league table should not be treated as a complete measure of a country's overall development.Cambodia's ranks were 106 under I1, 106 under I2 and 92 under I3.
+Changing the aggregation formula from I1 (arithmetic mean) to I2 (geometric mean) produced only small changes in country rankings. However, changing the indicators from I1 to I3 caused larger changes because I3 includes female labour force participation. Cambodia's ranks were 106 under I1, 106 under I2 and 92 under I3. This improvement suggests that female labour force participation provides additional information about development. The correlation analysis in Question 2 shows that female labour force participation is the least correlated indicator with the other indicators. Therefore, including it captures a different dimension of development. However, rankings depend on the selected indicators, normalization and aggregation method, so they should not be treated as a complete measure of development.
 
 ### Question 2: Written Answer
 
