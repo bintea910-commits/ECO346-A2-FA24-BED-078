@@ -1,19 +1,35 @@
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
 # --------------------------------------------------
-# 1. Read WDI data directly from GitHub
+# 1. LOAD DATA DIRECTLY FROM THE SOURCE
 # --------------------------------------------------
 
-url = "https://raw.githubusercontent.com/rafi-amiruddin/DVTE/main/data/wdi_multi.csv"
+DATA_URL = (
+    "https://raw.githubusercontent.com/rafi-amiruddin/"
+    "DVTE/main/data/wdi_multi.csv"
+)
 
-df = pd.read_csv(url)
-df["year"] = pd.to_numeric(df["year"], errors="coerce")
+df = pd.read_csv(DATA_URL)
 
-indicators = [
+# Eight indicators for complete-case sample selection
+all_indicators = [
+    "gdppc_ppp",
+    "life_exp",
+    "u5mr",
+    "ter_gross",
+    "internet",
+    "lfp_female",
+    "fertility",
+    "urban"
+]
+
+# Six indicators used for scoring
+score_indicators = [
     "gdppc_ppp",
     "life_exp",
     "u5mr",
@@ -22,22 +38,42 @@ indicators = [
     "lfp_female"
 ]
 
-# --------------------------------------------------
-# 2. Get latest non-missing values from 2019-2024
-# --------------------------------------------------
+# Check required columns
+required_columns = ["iso3", "year"] + all_indicators
 
-recent = df[df["year"].between(2019, 2024)].copy()
+missing_columns = [
+    col for col in required_columns if col not in df.columns
+]
+
+if missing_columns:
+    raise ValueError(
+        f"Missing columns in dataset: {missing_columns}"
+    )
+
+# Keep observations from 2019 to 2024
+df["year"] = pd.to_numeric(df["year"], errors="coerce")
+
+df = df[
+    (df["year"] >= 2019) &
+    (df["year"] <= 2024)
+].copy()
+
+# --------------------------------------------------
+# 2. SELECT LATEST NON-MISSING VALUE FOR EACH INDICATOR
+# --------------------------------------------------
 
 latest_data = None
 
-for indicator in indicators:
+for indicator in all_indicators:
 
-    temp = recent[
+    temp = df[
         ["iso3", "year", indicator]
-    ].dropna(subset=[indicator])
+    ].dropna(subset=[indicator]).copy()
 
-    temp = temp.sort_values("year")
-    temp = temp.drop_duplicates("iso3", keep="last")
+    temp = (
+        temp.sort_values("year")
+        .drop_duplicates(subset="iso3", keep="last")
+    )
 
     temp = temp[["iso3", indicator]]
 
@@ -50,98 +86,94 @@ for indicator in indicators:
             how="inner"
         )
 
-# Keep countries with complete data for all six indicators
+# Complete-case sample based on all eight indicators
 q1_data = latest_data.dropna(
-    subset=indicators
+    subset=all_indicators
 ).copy()
 
-print("Complete countries:", len(q1_data))
+print("Complete-case countries:", len(q1_data))
 
 if len(q1_data) != 137:
-    print("Warning: Expected 137 complete countries.")
+    print(
+        "WARNING: Expected 137 countries. "
+        "Check the data source and filtering."
+    )
 
 # --------------------------------------------------
-# 3. Validate data
+# 3. CALCULATE SIX FIXED-GOALPOST SCORES
 # --------------------------------------------------
 
-if (q1_data["gdppc_ppp"] <= 0).any():
-    raise ValueError("GDP per capita must be positive.")
-
-if (q1_data["u5mr"] < 0).any():
-    raise ValueError("Under-5 mortality cannot be negative.")
-
-# --------------------------------------------------
-# 4. Calculate scores using FIXED benchmarks
-#    All scores are between 0 and 1
-# --------------------------------------------------
-
-# GDP per capita: logarithmic scale
+# GDP per capita: logarithmic goalposts
 q1_data["score_gdp"] = (
-    (np.log(q1_data["gdppc_ppp"]) - np.log(100))
-    / (np.log(75000) - np.log(100))
+    (np.log(q1_data["gdppc_ppp"]) - np.log(100)) /
+    (np.log(75000) - np.log(100))
 ).clip(0, 1)
 
-# Life expectancy
+# Life expectancy: 20 to 85
 q1_data["score_life"] = (
     (q1_data["life_exp"] - 20) / (85 - 20)
 ).clip(0, 1)
 
-# Under-5 mortality: reversed because lower is better
+# Under-five mortality: reverse scale
 q1_data["score_u5mr"] = (
     (200 - q1_data["u5mr"]) / 200
 ).clip(0, 1)
 
-# Tertiary education
+# Tertiary gross enrolment: 0 to 100
 q1_data["score_ter"] = (
     q1_data["ter_gross"] / 100
 ).clip(0, 1)
 
-# Internet use
+# Internet use: 0 to 100
 q1_data["score_internet"] = (
     q1_data["internet"] / 100
 ).clip(0, 1)
 
-# Female labour force participation
+# Female labour force participation: 0 to 100
 q1_data["score_female"] = (
     q1_data["lfp_female"] / 100
 ).clip(0, 1)
 
 # --------------------------------------------------
-# 5. Select the six assigned countries
+# 4. SELECT THE SIX ASSIGNED COUNTRIES
 # --------------------------------------------------
 
-assigned_countries = [
-    "CAN",
-    "TUR",
-    "VNM",
-    "KHM",
-    "EGY",
-    "PAK"
-]
+assigned_countries = {
+    "KHM": "Cambodia",
+    "TUR": "Türkiye",
+    "CAN": "Canada",
+    "EGY": "Egypt",
+    "VNM": "Viet Nam",
+    "PAK": "Pakistan"
+}
 
-profile_data = q1_data[
-    q1_data["iso3"].isin(assigned_countries)
+plot_data = q1_data[
+    q1_data["iso3"].isin(assigned_countries.keys())
 ].copy()
 
-# Keep the required country order
-profile_data["iso3"] = pd.Categorical(
-    profile_data["iso3"],
-    categories=assigned_countries,
-    ordered=True
+plot_data["country_name"] = plot_data["iso3"].map(
+    assigned_countries
 )
 
-profile_data = profile_data.sort_values("iso3")
+missing_countries = (
+    set(assigned_countries.keys()) -
+    set(plot_data["iso3"])
+)
 
-if len(profile_data) != 6:
+if missing_countries:
     raise ValueError(
-        "Not all six assigned countries were found."
+        f"Missing assigned countries: {missing_countries}"
     )
 
-print("\nCountries included:")
-print(profile_data["iso3"].astype(str).tolist())
+print("\nCountries included in Figure 2b:")
+print(
+    plot_data[
+        ["iso3", "country_name"]
+    ].sort_values("iso3").to_string(index=False)
+)
 
 # --------------------------------------------------
-# 6. Prepare profile scores
+# 5. PREPARE PROFILE SCORES
 # --------------------------------------------------
 
 score_columns = [
@@ -153,94 +185,122 @@ score_columns = [
     "score_female"
 ]
 
-score_labels = [
+indicator_labels = [
     "GDP per capita",
     "Life expectancy",
-    "Under-5 mortality",
-    "Tertiary education",
+    "Under-5 survival",
+    "Tertiary enrolment",
     "Internet use",
     "Female labour force"
 ]
 
 # --------------------------------------------------
-# 7. Create Figure 2b: Small multiples
+# 6. CREATE FIGURE 2b: COUNTRY PROFILES
 # --------------------------------------------------
 
 fig, axes = plt.subplots(
     2,
     3,
-    figsize=(15, 9)
+    figsize=(15, 9),
+    sharex=True
 )
 
 axes = axes.flatten()
 
-for i, (_, row) in enumerate(profile_data.iterrows()):
+# Consistent country order
+country_order = [
+    "CAN",
+    "TUR",
+    "VNM",
+    "KHM",
+    "EGY",
+    "PAK"
+]
 
-    country = str(row["iso3"])
+for ax, country_code in zip(axes, country_order):
 
-    values = [
-        row[column]
-        for column in score_columns
-    ]
+    row = plot_data[
+        plot_data["iso3"] == country_code
+    ].iloc[0]
 
-    # Highlight Cambodia
-    if country == "KHM":
+    values = row[score_columns].to_numpy(dtype=float)
+
+    # Cambodia highlighted in red
+    if country_code == "KHM":
         bar_color = "red"
+        title_color = "red"
     else:
         bar_color = "grey"
+        title_color = "black"
 
-    axes[i].barh(
-        score_labels,
+    y_positions = np.arange(len(indicator_labels))
+
+    ax.barh(
+        y_positions,
         values,
         color=bar_color,
-        alpha=0.85
+        alpha=0.8,
+        height=0.65
     )
 
-    axes[i].set_title(
-        country,
-        fontsize=13,
-        fontweight="bold"
+    ax.set_yticks(y_positions)
+    ax.set_yticklabels(indicator_labels, fontsize=9)
+
+    ax.invert_yaxis()
+
+    ax.set_xlim(0, 1)
+
+    ax.set_title(
+        f"{row['country_name']} ({country_code})",
+        fontsize=12,
+        fontweight="bold",
+        color=title_color
     )
 
-    axes[i].set_xlim(0, 1)
-
-    axes[i].set_xlabel("Fixed benchmark score")
-
-    axes[i].grid(
+    ax.grid(
         axis="x",
         linestyle="--",
-        alpha=0.4
+        alpha=0.3
     )
 
-    axes[i].invert_yaxis()
+    ax.set_axisbelow(True)
 
-# Overall title
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    ax.set_xlabel("Normalized score (0–1)", fontsize=9)
+
 fig.suptitle(
-    "Figure 2b: Development Profiles of Six Assigned Countries",
+    "Development Indicator Profiles of Six Assigned Countries",
     fontsize=16,
-    fontweight="bold"
+    fontweight="bold",
+    y=1.02
 )
 
-plt.tight_layout(rect=[0, 0, 1, 0.95])
+plt.tight_layout()
 
 # --------------------------------------------------
-# 8. Save SVG in figures folder
+# 7. SAVE FIGURE
 # --------------------------------------------------
 
-project_folder = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 
-figures_folder = project_folder / "figures"
-figures_folder.mkdir(exist_ok=True)
+FIGURES_DIR = BASE_DIR / "figures"
 
-output_path = figures_folder / "Figure2b_Profiles.svg"
+FIGURES_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+output_file = FIGURES_DIR / "Figure2b_Profiles.svg"
 
 plt.savefig(
-    output_path,
+    output_file,
     format="svg",
     bbox_inches="tight"
 )
 
-print("\nFigure 2b created successfully!")
-print("Saved at:", output_path)
-
 plt.show()
+
+print("\nFigure 2b created successfully!")
+print("Saved at:", output_file)
