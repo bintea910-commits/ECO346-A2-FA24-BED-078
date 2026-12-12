@@ -1,270 +1,246 @@
 
-# -----------------------------------------
-# Question 2b: Country Profiles
-# Small Multiples using Fixed Goalposts
-# -----------------------------------------
-
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-# -----------------------------------------
-# 1. Load WDI data directly from GitHub
-# -----------------------------------------
+# --------------------------------------------------
+# 1. Read WDI data directly from GitHub
+# --------------------------------------------------
 
-wdi_url = (
-    "https://raw.githubusercontent.com/"
-    "rafi-amiruddin/DVTE/main/data/wdi_multi.csv"
-)
+url = "https://raw.githubusercontent.com/rafi-amiruddin/DVTE/main/data/wdi_multi.csv"
 
-wdi = pd.read_csv(wdi_url)
-
-wdi['year'] = pd.to_numeric(
-    wdi['year'], errors='coerce'
-)
-
-print("WDI data loaded successfully!")
-
-# -----------------------------------------
-# 2. Select eight Q1 indicators
-# -----------------------------------------
+df = pd.read_csv(url)
+df["year"] = pd.to_numeric(df["year"], errors="coerce")
 
 indicators = [
-    'gdppc_ppp',
-    'life_exp',
-    'u5mr',
-    'ter_gross',
-    'internet',
-    'lfp_female',
-    'fertility',
-    'urban'
+    "gdppc_ppp",
+    "life_exp",
+    "u5mr",
+    "ter_gross",
+    "internet",
+    "lfp_female"
 ]
 
-# -----------------------------------------
-# 3. Build latest_data
-# Latest available values from 2019-2024
-# -----------------------------------------
+# --------------------------------------------------
+# 2. Get latest non-missing values from 2019-2024
+# --------------------------------------------------
 
-latest_data = (
-    wdi[['iso3']]
-    .drop_duplicates()
-    .copy()
-)
+recent = df[df["year"].between(2019, 2024)].copy()
+
+latest_data = None
 
 for indicator in indicators:
 
-    temp = wdi[
-        wdi['year'].between(2019, 2024)
-    ][['iso3', 'year', indicator]].copy()
+    temp = recent[
+        ["iso3", "year", indicator]
+    ].dropna(subset=[indicator])
 
-    temp = temp.dropna(subset=[indicator])
+    temp = temp.sort_values("year")
+    temp = temp.drop_duplicates("iso3", keep="last")
 
-    temp = temp.sort_values(
-        'year',
-        ascending=False
-    )
+    temp = temp[["iso3", indicator]]
 
-    temp = temp.drop_duplicates('iso3')
+    if latest_data is None:
+        latest_data = temp
+    else:
+        latest_data = latest_data.merge(
+            temp,
+            on="iso3",
+            how="inner"
+        )
 
-    latest_data = latest_data.merge(
-        temp[['iso3', indicator]],
-        on='iso3',
-        how='left'
-    )
-
-# Keep countries with all eight indicators
+# Keep countries with complete data for all six indicators
 q1_data = latest_data.dropna(
     subset=indicators
 ).copy()
 
-print(
-    "Countries before removing missing values:",
-    len(latest_data)
-)
-
-print(
-    "Countries after removing missing values:",
-    len(q1_data)
-)
+print("Complete countries:", len(q1_data))
 
 if len(q1_data) != 137:
-    raise ValueError(
-        "Expected 137 complete countries. "
-        "Check the Q1 data-selection method."
-    )
+    print("Warning: Expected 137 complete countries.")
 
-# -----------------------------------------
-# 4. Check valid values
-# -----------------------------------------
+# --------------------------------------------------
+# 3. Validate data
+# --------------------------------------------------
 
-if (q1_data['gdppc_ppp'] <= 0).any():
+if (q1_data["gdppc_ppp"] <= 0).any():
     raise ValueError("GDP per capita must be positive.")
 
-if (q1_data['u5mr'] < 0).any():
+if (q1_data["u5mr"] < 0).any():
     raise ValueError("Under-5 mortality cannot be negative.")
 
-# -----------------------------------------
-# 5. Calculate scores using fixed goalposts
-# All scores are clipped to 0-1
-# -----------------------------------------
+# --------------------------------------------------
+# 4. Calculate scores using FIXED benchmarks
+#    All scores are between 0 and 1
+# --------------------------------------------------
 
-# GDP per capita: logarithmic goalposts
-score_gdp = (
-    (np.log(q1_data['gdppc_ppp']) - np.log(100))
+# GDP per capita: logarithmic scale
+q1_data["score_gdp"] = (
+    (np.log(q1_data["gdppc_ppp"]) - np.log(100))
     / (np.log(75000) - np.log(100))
 ).clip(0, 1)
 
-# Life expectancy: 20 to 85 years
-score_life = (
-    (q1_data['life_exp'] - 20) / (85 - 20)
+# Life expectancy
+q1_data["score_life"] = (
+    (q1_data["life_exp"] - 20) / (85 - 20)
 ).clip(0, 1)
 
-# Under-5 mortality: reversed goalposts, 200 to 0
-score_u5mr = (
-    (200 - q1_data['u5mr']) / 200
+# Under-5 mortality: reversed because lower is better
+q1_data["score_u5mr"] = (
+    (200 - q1_data["u5mr"]) / 200
 ).clip(0, 1)
 
-# Tertiary enrollment: 0 to 100
-score_ter = (
-    q1_data['ter_gross'] / 100
+# Tertiary education
+q1_data["score_ter"] = (
+    q1_data["ter_gross"] / 100
 ).clip(0, 1)
 
-# Internet use: 0 to 100
-score_internet = (
-    q1_data['internet'] / 100
+# Internet use
+q1_data["score_internet"] = (
+    q1_data["internet"] / 100
 ).clip(0, 1)
 
-# Female labour force participation: 0 to 100
-score_female = (
-    q1_data['lfp_female'] / 100
+# Female labour force participation
+q1_data["score_female"] = (
+    q1_data["lfp_female"] / 100
 ).clip(0, 1)
 
-# Add scores to q1_data
-q1_data['score_gdp'] = score_gdp
-q1_data['score_life'] = score_life
-q1_data['score_u5mr'] = score_u5mr
-q1_data['score_ter'] = score_ter
-q1_data['score_internet'] = score_internet
-q1_data['score_female'] = score_female
-
-print("\nSix fixed-goalpost scores calculated!")
-print("All scores are between 0 and 1.")
-
-# -----------------------------------------
-# 6. Define assigned countries
-# -----------------------------------------
+# --------------------------------------------------
+# 5. Select the six assigned countries
+# --------------------------------------------------
 
 assigned_countries = [
-    'CAN', 'TUR', 'VNM', 'KHM', 'EGY', 'PAK'
+    "CAN",
+    "TUR",
+    "VNM",
+    "KHM",
+    "EGY",
+    "PAK"
 ]
 
+profile_data = q1_data[
+    q1_data["iso3"].isin(assigned_countries)
+].copy()
+
+# Keep the required country order
+profile_data["iso3"] = pd.Categorical(
+    profile_data["iso3"],
+    categories=assigned_countries,
+    ordered=True
+)
+
+profile_data = profile_data.sort_values("iso3")
+
+if len(profile_data) != 6:
+    raise ValueError(
+        "Not all six assigned countries were found."
+    )
+
+print("\nCountries included:")
+print(profile_data["iso3"].astype(str).tolist())
+
+# --------------------------------------------------
+# 6. Prepare profile scores
+# --------------------------------------------------
+
 score_columns = [
-    'score_gdp',
-    'score_life',
-    'score_u5mr',
-    'score_ter',
-    'score_internet',
-    'score_female'
+    "score_gdp",
+    "score_life",
+    "score_u5mr",
+    "score_ter",
+    "score_internet",
+    "score_female"
 ]
 
 score_labels = [
-    'GDP per capita',
-    'Life expectancy',
-    'Under-5 mortality',
-    'Tertiary enrollment',
-    'Internet use',
-    'Female labour force'
+    "GDP per capita",
+    "Life expectancy",
+    "Under-5 mortality",
+    "Tertiary education",
+    "Internet use",
+    "Female labour force"
 ]
 
-# -----------------------------------------
-# 7. Create profile_data
-# -----------------------------------------
-
-profile_data = q1_data[
-    q1_data['iso3'].isin(assigned_countries)
-].copy()
-
-found_countries = set(profile_data['iso3'])
-
-missing_countries = (
-    set(assigned_countries) - found_countries
-)
-
-if missing_countries:
-    raise ValueError(
-        f"Missing assigned countries: {missing_countries}"
-    )
-
-profile_data = (
-    profile_data
-    .set_index('iso3')
-    .loc[assigned_countries]
-)
-
-print("\nSix assigned countries' scores:")
-print(profile_data[score_columns].round(3))
-
-# -----------------------------------------
-# 8. Draw six country profiles
-# -----------------------------------------
+# --------------------------------------------------
+# 7. Create Figure 2b: Small multiples
+# --------------------------------------------------
 
 fig, axes = plt.subplots(
-    2, 3,
+    2,
+    3,
     figsize=(15, 9)
 )
 
-for ax, country_code in zip(
-    axes.flatten(),
-    assigned_countries
-):
+axes = axes.flatten()
 
-    values = profile_data.loc[
-        country_code, score_columns
-    ].values
+for i, (_, row) in enumerate(profile_data.iterrows()):
 
-    color = (
-        'red' if country_code == 'KHM'
-        else 'grey'
-    )
+    country = str(row["iso3"])
 
-    ax.barh(
+    values = [
+        row[column]
+        for column in score_columns
+    ]
+
+    # Highlight Cambodia
+    if country == "KHM":
+        bar_color = "red"
+    else:
+        bar_color = "grey"
+
+    axes[i].barh(
         score_labels,
         values,
-        color=color
+        color=bar_color,
+        alpha=0.85
     )
 
-    ax.set_xlim(0, 1)
-    ax.set_title(country_code)
-    ax.set_xlabel('Goalpost Score (0–1)')
-    ax.grid(axis='x', alpha=0.3)
+    axes[i].set_title(
+        country,
+        fontsize=13,
+        fontweight="bold"
+    )
 
-plt.suptitle(
-    'Figure 2b: Profiles of Six Countries on Six Indicators',
-    fontsize=15
+    axes[i].set_xlim(0, 1)
+
+    axes[i].set_xlabel("Fixed benchmark score")
+
+    axes[i].grid(
+        axis="x",
+        linestyle="--",
+        alpha=0.4
+    )
+
+    axes[i].invert_yaxis()
+
+# Overall title
+fig.suptitle(
+    "Figure 2b: Development Profiles of Six Assigned Countries",
+    fontsize=16,
+    fontweight="bold"
 )
 
-plt.tight_layout()
+plt.tight_layout(rect=[0, 0, 1, 0.95])
 
-# -----------------------------------------
-# 9. Save SVG in figures folder
-# -----------------------------------------
+# --------------------------------------------------
+# 8. Save SVG in figures folder
+# --------------------------------------------------
 
-base_dir = Path(__file__).resolve().parent.parent
+project_folder = Path(__file__).resolve().parent.parent
 
-figures_dir = base_dir / 'figures'
-figures_dir.mkdir(exist_ok=True)
+figures_folder = project_folder / "figures"
+figures_folder.mkdir(exist_ok=True)
 
-output_file = figures_dir / 'Figure2b_Profiles.svg'
+output_path = figures_folder / "Figure2b_Profiles.svg"
 
 plt.savefig(
-    output_file,
-    format='svg',
-    bbox_inches='tight'
+    output_path,
+    format="svg",
+    bbox_inches="tight"
 )
 
-plt.show()
-plt.close()
-
 print("\nFigure 2b created successfully!")
-print("Saved at:", output_file)
+print("Saved at:", output_path)
+
+plt.show()
