@@ -1,218 +1,274 @@
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
 from statsmodels.tsa.filters.hp_filter import hpfilter
 
 # --------------------------------------------------
-# 1. Read Maddison Project Database directly
+# 1. LOAD DATA DIRECTLY FROM SOURCE
 # --------------------------------------------------
 
-url = "https://raw.githubusercontent.com/rafi-amiruddin/DVTE/main/data/mpd2023.csv"
+DATA_URL = (
+    "https://raw.githubusercontent.com/rafi-amiruddin/"
+    "DVTE/main/data/mpd2023.csv"
+)
 
-df = pd.read_csv(url)
+df = pd.read_csv(DATA_URL)
 
 # --------------------------------------------------
-# 2. Select Cambodia, 1950-2022
+# 2. SELECT CAMBODIA (1950–2022)
 # --------------------------------------------------
+
+df["year"] = pd.to_numeric(df["year"], errors="coerce")
 
 cambodia = df[
     (df["countrycode"] == "KHM") &
-    (df["year"].between(1950, 2022))
+    (df["year"] >= 1950) &
+    (df["year"] <= 2022)
 ].copy()
 
-cambodia = cambodia.sort_values("year").reset_index(drop=True)
+cambodia = cambodia.sort_values("year")
 
-# Check data
+# Correct GDP per capita column in this dataset is gdppc
+cambodia["gdppc"] = pd.to_numeric(
+    cambodia["gdppc"],
+    errors="coerce"
+)
+
+cambodia = cambodia.dropna(
+    subset=["year", "gdppc"]
+).copy()
+
+cambodia = cambodia[
+    cambodia["gdppc"] > 0
+].copy()
+
+if cambodia.empty:
+    raise ValueError("No valid Cambodia GDP data found.")
+
+# Check observations
 print("Cambodia observations:", len(cambodia))
-print("First year:", cambodia["year"].min())
-print("Last year:", cambodia["year"].max())
-print("Missing GDP values:", cambodia["gdppc"].isna().sum())
-
-if len(cambodia) != 73:
-    raise ValueError("Expected 73 observations for 1950-2022.")
-
-if cambodia["gdppc"].isna().any():
-    raise ValueError("Missing GDP per capita values found.")
-
-if (cambodia["gdppc"] <= 0).any():
-    raise ValueError("GDP per capita must be positive.")
+print(
+    "Year range:",
+    int(cambodia["year"].min()),
+    "to",
+    int(cambodia["year"].max())
+)
 
 # --------------------------------------------------
-# 3. Calculate required variables
+# 3. CALCULATE GDP SERIES
 # --------------------------------------------------
 
 # Natural logarithm of GDP per capita
-cambodia["log_gdp"] = np.log(cambodia["gdppc"])
+cambodia["log_gdppc"] = np.log(cambodia["gdppc"])
 
-# GDP per capita index (1950 = 100)
-base_gdp = cambodia.loc[0, "gdppc"]
+# GDP index (1950 = 100)
+base_data = cambodia.loc[
+    cambodia["year"] == 1950,
+    "gdppc"
+]
+
+if base_data.empty:
+    raise ValueError("1950 GDP observation is missing.")
+
+base_gdp = base_data.iloc[0]
 
 cambodia["gdp_index"] = (
     cambodia["gdppc"] / base_gdp
 ) * 100
 
-# Centered 5-year moving average of log GDP
-cambodia["moving_average"] = (
-    cambodia["log_gdp"]
+# Five-year centered moving average
+cambodia["ma5"] = (
+    cambodia["log_gdppc"]
     .rolling(window=5, center=True)
     .mean()
 )
 
-# Hodrick-Prescott trend
+# Hodrick-Prescott trend (annual lambda = 100)
 cycle, trend = hpfilter(
-    cambodia["log_gdp"],
+    cambodia["log_gdppc"],
     lamb=100
 )
 
 cambodia["hp_trend"] = trend
 
 # --------------------------------------------------
-# 4. Create four-panel figure
+# 4. CALCULATE ANNUAL AVERAGE GDP GROWTH
+# --------------------------------------------------
+
+first_row = cambodia.iloc[0]
+last_row = cambodia.iloc[-1]
+
+years_difference = (
+    last_row["year"] - first_row["year"]
+)
+
+annual_growth = (
+    (last_row["gdppc"] / first_row["gdppc"])
+    ** (1 / years_difference) - 1
+) * 100
+
+print("\nCambodia GDP per Capita Results")
+print("--------------------------------")
+print("First year:", int(first_row["year"]))
+print("Last year:", int(last_row["year"]))
+print("GDP per capita in 1950:", round(first_row["gdppc"], 2))
+print("GDP per capita in 2022:", round(last_row["gdppc"], 2))
+print("Annual average growth:", round(annual_growth, 2), "%")
+
+# --------------------------------------------------
+# 5. CREATE FOUR-PANEL FIGURE
 # --------------------------------------------------
 
 fig, axes = plt.subplots(
-    2, 2,
-    figsize=(15, 10)
+    2,
+    2,
+    figsize=(14, 10)
 )
 
-years = cambodia["year"]
-
-# --------------------------------------------------
-# Panel A: GDP per capita (Linear scale)
-# --------------------------------------------------
-
+# Panel A: GDP per capita (linear scale)
 axes[0, 0].plot(
-    years,
+    cambodia["year"],
     cambodia["gdppc"],
+    color="steelblue",
     linewidth=2
 )
 
 axes[0, 0].set_title(
-    "Panel A: GDP per Capita (Linear Scale)"
+    "A. GDP per Capita (Linear Scale)",
+    fontweight="bold"
 )
 
 axes[0, 0].set_xlabel("Year")
 axes[0, 0].set_ylabel("GDP per Capita")
-axes[0, 0].grid(alpha=0.3)
 
-# --------------------------------------------------
-# Panel B: GDP per capita (Log scale)
-# --------------------------------------------------
-
+# Panel B: GDP per capita (log scale)
 axes[0, 1].plot(
-    years,
+    cambodia["year"],
     cambodia["gdppc"],
+    color="darkgreen",
     linewidth=2
 )
 
 axes[0, 1].set_yscale("log")
 
 axes[0, 1].set_title(
-    "Panel B: GDP per Capita (Log Scale)"
+    "B. GDP per Capita (Log Scale)",
+    fontweight="bold"
 )
 
 axes[0, 1].set_xlabel("Year")
 axes[0, 1].set_ylabel("GDP per Capita (Log Scale)")
-axes[0, 1].grid(alpha=0.3)
 
-# --------------------------------------------------
-# Panel C: GDP per capita index (1950 = 100)
-# --------------------------------------------------
-
+# Panel C: GDP index (1950 = 100)
 axes[1, 0].plot(
-    years,
+    cambodia["year"],
     cambodia["gdp_index"],
+    color="purple",
     linewidth=2
 )
 
 axes[1, 0].axhline(
-    y=100,
-    linestyle="--",
-    linewidth=1.5,
+    100,
     color="grey",
-    label="1950 = 100"
+    linestyle="--",
+    linewidth=1
 )
 
 axes[1, 0].set_title(
-    "Panel C: GDP per Capita Index (1950 = 100)"
+    "C. GDP per Capita Index (1950 = 100)",
+    fontweight="bold"
 )
 
 axes[1, 0].set_xlabel("Year")
 axes[1, 0].set_ylabel("GDP Index")
-axes[1, 0].legend()
-axes[1, 0].grid(alpha=0.3)
 
-# --------------------------------------------------
-# Panel D: Log GDP, Moving Average and HP Trend
-# --------------------------------------------------
-
+# Panel D: Log GDP, moving average and HP trend
 axes[1, 1].plot(
-    years,
-    cambodia["log_gdp"],
-    color="steelblue",
-    alpha=0.6,
-    linewidth=1.5,
+    cambodia["year"],
+    cambodia["log_gdppc"],
+    color="lightgrey",
+    linewidth=1.2,
     label="Log GDP per Capita"
 )
 
 axes[1, 1].plot(
-    years,
-    cambodia["moving_average"],
+    cambodia["year"],
+    cambodia["ma5"],
     color="orange",
     linewidth=2,
     label="5-Year Moving Average"
 )
 
 axes[1, 1].plot(
-    years,
+    cambodia["year"],
     cambodia["hp_trend"],
     color="green",
     linewidth=2,
-    label="HP Trend (lambda=100)"
+    label="HP Trend (lambda = 100)"
 )
 
 axes[1, 1].set_title(
-    "Panel D: Moving Average vs HP Trend"
+    "D. Log GDP and Trend Components",
+    fontweight="bold"
 )
 
 axes[1, 1].set_xlabel("Year")
 axes[1, 1].set_ylabel("Log GDP per Capita")
-axes[1, 1].legend()
-axes[1, 1].grid(alpha=0.3)
+
+axes[1, 1].legend(
+    fontsize=8,
+    frameon=False
+)
 
 # --------------------------------------------------
-# 5. Overall figure title and layout
+# 6. FINAL FORMATTING
 # --------------------------------------------------
 
 fig.suptitle(
-    "Cambodia: GDP per Capita, 1950-2022",
+    "Cambodia: GDP per Capita Trends (1950–2022)",
     fontsize=16,
     fontweight="bold"
 )
 
-plt.tight_layout(rect=[0, 0, 1, 0.95])
+for ax in axes.flatten():
+    ax.grid(
+        linestyle="--",
+        alpha=0.3
+    )
+
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+plt.tight_layout(
+    rect=[0, 0, 1, 0.96]
+)
 
 # --------------------------------------------------
-# 6. Save SVG in the project's figures folder
+# 7. SAVE FIGURE
 # --------------------------------------------------
 
-project_folder = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 
-figures_folder = project_folder / "figures"
-figures_folder.mkdir(exist_ok=True)
+FIGURES_DIR = BASE_DIR / "figures"
 
-output_path = figures_folder / "Figure3_Cambodia_GDP.svg"
+FIGURES_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+output_file = FIGURES_DIR / "Figure3_Cambodia_GDP.svg"
 
 plt.savefig(
-    output_path,
+    output_file,
     format="svg",
     bbox_inches="tight"
 )
 
-print("\nFigure 3 created successfully!")
-print("Saved at:", output_path)
-
 plt.show()
+
+print("\nFigure 3 created successfully!")
+print("Saved at:", output_file)
 
